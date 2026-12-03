@@ -55,7 +55,7 @@ def render_config_yaml(config_path: str, version: str = "", input_vars: dict | N
 
 
 def load_config_metrics_with_meta(config_path: str, version: str = "", input_vars: dict | None = None) -> tuple[list[str], dict]:
-    """Load metric names and metadata (direction, threshold) from a config file."""
+    """Load metric names and metadata (direction, threshold, acceptable_range) from a config file."""
     rendered_config = render_config_yaml(config_path, version, input_vars=input_vars)
     metrics_list: list[str] = []
     meta_map: dict = {}
@@ -75,9 +75,13 @@ def load_config_metrics_with_meta(config_path: str, version: str = "", input_var
             threshold_val = float(threshold_raw) if threshold_raw is not None else None
         except (TypeError, ValueError):
             threshold_val = None
+        acceptable_range = metric.get("acceptable_range")
+        if isinstance(acceptable_range, dict):
+            acceptable_range = [acceptable_range.get("min"), acceptable_range.get("max")]
         meta_map[key] = {
             "direction": direction_val,
             "threshold": threshold_val,
+            "acceptable_range": acceptable_range,
             "metric_of_interest": metric.get("metric_of_interest"),
             "agg_type": metric.get("agg", {}).get("agg_type") if isinstance(metric.get("agg"), dict) else None,
         }

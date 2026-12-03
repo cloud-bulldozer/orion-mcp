@@ -52,7 +52,7 @@ async def get_orion_metrics_with_meta(
     input_vars: InputVarsParam = "",
     ctx: Context = None,
 ) -> dict:
-    """Get metric details including thresholds, directions (higher-is-better or lower-is-better), and labels for a benchmark.
+    """Get metric details including thresholds, acceptable ranges, and directions (higher-is-better or lower-is-better) for a benchmark.
 
     Triggers: "what are the metric thresholds for cluster-density", "which metrics are higher-is-better",
     "show metric details".
@@ -63,7 +63,9 @@ async def get_orion_metrics_with_meta(
         input_vars: JSON string of template variables for the config.
 
     Returns:
-        Dict with "metrics" (list of names) and "meta" (per-metric label, direction, threshold).
+        Dict with "metrics" (list of names) and "meta" (per-metric direction, threshold,
+        acceptable_range, metric_of_interest, agg_type). acceptable_range is an inclusive
+        [min, max] list or null when absent, and takes precedence over threshold and direction.
     """
     effective_config, iv = await resolve_config_and_vars(ctx, config_name, version, input_vars)
     try:
