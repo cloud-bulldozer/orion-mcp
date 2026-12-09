@@ -70,14 +70,14 @@ def test_triage_cannot_automatically_promote_to_code(scope):
         pytest.param("issues", "opened", "", "", "work", "User", True, id="new-issue-triage"),
         pytest.param("issues", "edited", "", "", "work", "User", True, id="edited-issue-triage"),
         pytest.param("issues", "labeled", "ready-for-triage", "", "work", "User", True, id="triage-label"),
-        pytest.param("pull_request_target", "opened", "", "", "work", "User", True, id="new-pr-review"),
-        pytest.param("pull_request_target", "synchronize", "", "", "work", "User", True, id="updated-pr-review"),
-        pytest.param("pull_request_target", "labeled", "ready-to-code", "", "work", "User", True, id="pr-label-keeps-review-routing"),
+        pytest.param("pull_request", "opened", "", "", "work", "User", True, id="new-pr-review"),
+        pytest.param("pull_request", "synchronize", "", "", "work", "User", True, id="updated-pr-review"),
+        pytest.param("pull_request", "labeled", "ready-to-code", "", "work", "User", True, id="pr-label-event-admitted"),
         pytest.param("pull_request_review", "submitted", "", "", "work", "Bot", True, id="review-event"),
         pytest.param("issue_comment", "created", "", "/fs-plan-tests", "work", "User", True, id="qualityflow-command"),
         pytest.param("issue_comment", "created", "", "ordinary comment", "work", "User", False, id="ordinary-comment"),
         pytest.param("issue_comment", "created", "", "please run /fs-code", "work", "User", False, id="embedded-command-is-not-a-trigger"),
-        pytest.param("pull_request_target", "opened", "", "", "fullsend/scaffold-install", "User", False, id="scaffold-pr"),
+        pytest.param("pull_request", "opened", "", "", "fullsend/scaffold-install", "User", False, id="scaffold-pr"),
     ],
 )
 def test_dispatch_gate(event_name, action, label, body, head_ref, actor_type, allowed):
@@ -85,13 +85,46 @@ def test_dispatch_gate(event_name, action, label, body, head_ref, actor_type, al
         (ROOT / ".github/workflows/fullsend.yaml").read_text(), Loader=yaml.BaseLoader
     )
     context = {
+        "repository_id": 100,
         "event_name": event_name,
         "event": {
             "action": action,
             "label": {"name": label},
             "comment": {"body": body, "user": {"type": actor_type}},
-            "pull_request": {"head": {"ref": head_ref}},
+            "pull_request": {"head": {"ref": head_ref, "repo": {"id": 100}}},
             "sender": {"type": actor_type},
+        },
+    }
+    assert _evaluate_dispatch_if(workflow["jobs"]["dispatch"]["if"], context) is allowed
+
+
+@pytest.mark.parametrize(
+    "event_name,head_repo_id,run_event,conclusion,path,allowed",
+    [
+        pytest.param("pull_request", 100, "", "", "", True, id="same-repo-pr"),
+        pytest.param("pull_request", 200, "", "", "", False, id="fork-pr-skipped"),
+        pytest.param("workflow_run", 200, "pull_request", "success", ".github/workflows/fullsend-fork-pr.yaml", True, id="successful-fork-stub"),
+        pytest.param("workflow_run", 100, "pull_request", "success", ".github/workflows/fullsend-fork-pr.yaml", False, id="same-repo-stub-rejected"),
+        pytest.param("workflow_run", 200, "push", "success", ".github/workflows/fullsend-fork-pr.yaml", False, id="wrong-event-rejected"),
+        pytest.param("workflow_run", 200, "pull_request", "failure", ".github/workflows/fullsend-fork-pr.yaml", False, id="failed-stub-rejected"),
+        pytest.param("workflow_run", 200, "pull_request", "success", ".github/workflows/other.yaml", False, id="wrong-workflow-rejected"),
+    ],
+)
+def test_fork_pr_dispatch_gate(event_name, head_repo_id, run_event, conclusion, path, allowed):
+    workflow = yaml.load(
+        (ROOT / ".github/workflows/fullsend.yaml").read_text(), Loader=yaml.BaseLoader
+    )
+    context = {
+        "repository_id": 100,
+        "event_name": event_name,
+        "event": {
+            "pull_request": {"head": {"ref": "work", "repo": {"id": head_repo_id}}},
+            "workflow_run": {
+                "event": run_event,
+                "conclusion": conclusion,
+                "path": path,
+                "head_repository": {"id": head_repo_id},
+            },
         },
     }
     assert _evaluate_dispatch_if(workflow["jobs"]["dispatch"]["if"], context) is allowed
