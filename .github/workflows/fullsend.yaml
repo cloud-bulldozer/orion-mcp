@@ -61,6 +61,9 @@ jobs:
        || github.event.pull_request.head.repo.id == github.repository_id)
       && (github.event_name != 'issue_comment'
        || startsWith(github.event.comment.body, '/fs-'))
+      && (github.event_name != 'issues'
+       || github.event.action != 'labeled'
+       || github.event.label.name != 'ready-to-code')
       && (github.event_name != 'workflow_run'
        || (github.event.workflow_run.event == 'pull_request'
         && github.event.workflow_run.conclusion == 'success'
