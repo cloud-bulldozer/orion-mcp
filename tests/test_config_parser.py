@@ -2,6 +2,7 @@ import os
 import tempfile
 
 import pytest
+import yaml
 
 from utils.config_parser import load_config_metrics_with_meta, metric_key, render_config_yaml
 
@@ -61,6 +62,58 @@ class TestRenderConfigYaml:
 
 
 class TestLoadConfigMetricsWithMeta:
+    @pytest.mark.parametrize("acceptable_range", [[0, 2], {"max": 2, "min": 0}])
+    @pytest.mark.parametrize("threshold", [None, 10])
+    @pytest.mark.parametrize("metrics_location", ["inline", "top_level_file", "test_file"])
+    def test_exposes_acceptable_range(self, tmp_path, acceptable_range, threshold, metrics_location):
+        metric = {
+            "name": "max-ro-apicalls-latency-max",
+            "metric_of_interest": "value",
+            "agg": {"agg_type": "max"},
+            "direction": 1,
+            "acceptable_range": acceptable_range,
+        }
+        if threshold is not None:
+            metric["threshold"] = threshold
+        config = {"tests": [{"name": "test1"}]}
+        if metrics_location == "inline":
+            config["tests"][0]["metrics"] = [metric]
+        else:
+            # Orion supports both bare lists and mappings in metrics files.
+            file_metrics = [metric] if metrics_location == "top_level_file" else {"metrics": [metric]}
+            (tmp_path / "metrics.yaml").write_text(yaml.safe_dump(file_metrics))
+            owner = config if metrics_location == "top_level_file" else config["tests"][0]
+            owner["metricsFile"] = "metrics.yaml"
+        cfg = tmp_path / "bench.yaml"
+        cfg.write_text(yaml.safe_dump(config))
+
+        metrics, meta = load_config_metrics_with_meta(str(cfg))
+
+        key = "max-ro-apicalls-latency-max_max"
+        assert metrics == [key]
+        assert meta[key] == {
+            "direction": 1,
+            "threshold": threshold,
+            "acceptable_range": [0, 2],
+            "metric_of_interest": "value",
+            "agg_type": "max",
+        }
+
+    @pytest.mark.parametrize("range_field", ["", "        acceptable_range: null\n"])
+    def test_unconfigured_acceptable_range_is_none(self, tmp_path, range_field):
+        cfg = tmp_path / "bench.yaml"
+        cfg.write_text("""
+tests:
+  - name: test1
+    metrics:
+      - name: mem
+""" + range_field)
+
+        _, meta = load_config_metrics_with_meta(str(cfg))
+
+        assert meta["mem_value"]["acceptable_range"] is None
+        assert meta["mem_value"]["threshold"] is None
+
     def test_extracts_metrics_from_tests(self, tmp_path):
         cfg = tmp_path / "bench.yaml"
         cfg.write_text("""
@@ -82,6 +135,7 @@ tests:
         assert "ovnCPU_avg" in metrics
         assert meta["podReadyLatency_P99"]["direction"] == 1
         assert meta["podReadyLatency_P99"]["threshold"] == 5000.0
+        assert meta["podReadyLatency_P99"]["acceptable_range"] is None
         assert meta["ovnCPU_avg"]["direction"] == -1
 
     def test_skips_metadata_type(self, tmp_path):
